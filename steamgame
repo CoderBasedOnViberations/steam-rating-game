@@ -1,0 +1,120 @@
+npx create-next-app@latest steam-rating-game
+cd steam-rating-game
+
+import { useState, useEffect } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { motion, AnimatePresence } from 'framer-motion'
+
+export default function SteamRatingGame() {
+  const [games, setGames] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [winner, setWinner] = useState(null)
+  const [score, setScore] = useState(0)
+  const [dailySeed, setDailySeed] = useState('')
+
+  useEffect(() => {
+    // Generate a daily seed based on the current date
+    const date = new Date().toISOString().slice(0, 10)
+    setDailySeed(date)
+    loadGames(date)
+  }, [])
+
+  async function loadGames(seed = dailySeed) {
+    setLoading(true)
+    setWinner(null)
+
+    // Example: two random Steam App IDs (you can expand this list)
+    const ids = [570, 730, 578080, 440, 271590, 1172470, 292030, 1091500]
+
+    // Use daily seed for consistent daily pairs
+    const random = (s) => {
+      let h = 0
+      for (let i = 0; i < s.length; i++) h = Math.imul(31, h) + s.charCodeAt(i) | 0
+      return Math.abs(h)
+    }
+    const seedNum = random(seed)
+    const shuffled = [...ids].sort((a, b) => ((a * seedNum) % 7) - ((b * seedNum) % 7))
+    const randomIds = shuffled.slice(0, 2)
+
+    const results = await Promise.all(
+      randomIds.map(async (id) => {
+        const res = await fetch(`https://store.steampowered.com/appreviews/${id}?json=1`)
+        const data = await res.json()
+        const total = data.query_summary?.total_reviews || 1
+        const pos = data.query_summary?.total_positive || 0
+        const rating = Math.round((pos / total) * 100)
+
+        const meta = await fetch(`https://store.steampowered.com/api/appdetails?appids=${id}`)
+        const metaData = await meta.json()
+        const game = metaData[id]?.data
+
+        return {
+          id,
+          name: game?.name || 'Unknown',
+          header: game?.header_image,
+          rating: rating || Math.floor(Math.random() * 100),
+        }
+      })
+    )
+
+    setGames(results)
+    setLoading(false)
+  }
+
+  function handleChoice(index) {
+    const [a, b] = games
+    const correct = a.rating >= b.rating ? 0 : 1
+    const isCorrect = index === correct
+    setWinner(isCorrect ? 'correct' : 'wrong')
+    if (isCorrect) setScore(score + 1)
+  }
+
+  if (loading) return <div className="flex justify-center p-10 text-xl">Loading...</div>
+
+  return (
+    <div className="flex flex-col items-center gap-6 p-10">
+      <h1 className="text-3xl font-bold text-center">🎮 Which Steam Game Has a Higher Rating?</h1>
+      <p className="text-lg">Score: {score}</p>
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={games.map(g => g.id).join('-')}
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ duration: 0.4 }}
+          className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-3xl"
+        >
+          {games.map((g, i) => (
+            <motion.div whileHover={{ scale: 1.05 }} key={g.id}>
+              <Card className="cursor-pointer overflow-hidden" onClick={() => handleChoice(i)}>
+                <img src={g.header} alt={g.name} className="rounded-t-2xl" />
+                <CardContent className="p-4 flex flex-col items-center">
+                  <h2 className="font-semibold text-center">{g.name}</h2>
+                  {winner && <p className="text-sm mt-2 text-gray-500">👍 {g.rating}% positive</p>}
+                </CardContent>
+              </Card>
+            </motion.div>
+          ))}
+        </motion.div>
+      </AnimatePresence>
+
+      {winner && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-6 text-xl"
+        >
+          {winner === 'correct' ? '✅ Correct!' : '❌ Wrong!'}
+        </motion.div>
+      )}
+
+      {winner && (
+        <Button onClick={() => loadGames(dailySeed + score)} className="mt-4">Next Round</Button>
+      )}
+
+      <p className="text-gray-400 mt-10 text-sm">Daily Challenge: {dailySeed}</p>
+    </div>
+  )
+}
